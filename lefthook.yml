@@ -1,0 +1,72 @@
+glob_matcher: doublestar # т.к. у дефолтного gobwas паттерн "**/" не матчит файлы в корне
+
+commit-msg:
+  jobs:
+    - name: conventional-commits
+      script: commit-msg.sh
+      runner: bash
+
+pre-commit:
+  piped: true
+  skip:
+    - merge
+    - rebase
+  jobs:
+    - name: mod-tidy
+      glob: "{go.mod,go.sum}"
+      run: task mod:tidy -- -diff
+      fail_text: |
+        go.mod/go.sum не соответствуют импортам в коде.
+        Выполните: task mod:tidy -- -w
+    - name: format
+      glob: "**/*.go"
+      exclude:
+        - "**/mocks/**"
+      run: task format -- {staged_files}
+      stage_fixed: true
+    - name: lint
+      glob: "**/*.go"
+      run: task lint
+    - name: secrets
+      glob:
+        - ".env"
+        - ".env.*"
+        - "*.pem"
+        - "*.key"
+        - "*.p12"
+        - "id_rsa"
+        - "id_ed25519"
+      exclude:
+        - ".env.example"
+      run: |
+        echo "В коммит попали файлы с секретами или локальным окружением:" >&2
+        echo "  {staged_files}" >&2
+        echo "Уберите их из индекса: git restore --staged <файл>" >&2
+        exit 1
+
+pre-push:
+  jobs:
+    - name: protect-main
+      run: |
+        branch="$(git rev-parse --abbrev-ref HEAD)"
+        case "$branch" in
+          main | master)
+            if [ "${ALLOW_PUSH_TO_MAIN:-0}" != "1" ]; then
+              echo "Прямой push в '$branch' запрещён: заведите ветку и PR." >&2
+              echo "Разовый обход: ALLOW_PUSH_TO_MAIN=1 git push" >&2
+              exit 1
+            fi
+            ;;
+        esac
+    - name: build
+      glob: "**/*.go"
+      run: task build
+      fail_text: |
+        Сборка упала. Проверьте вывод выше или запустите локально:
+          task build
+    - name: test
+      glob: "**/*.go"
+      run: task test
+      fail_text: |
+        Тесты упали. Проверьте вывод выше или запустите локально:
+          task test

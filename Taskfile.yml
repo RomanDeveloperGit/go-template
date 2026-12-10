@@ -1,0 +1,169 @@
+# Taskfile для локальных команд
+
+version: '3'
+
+env: # Общий env-фрагмент
+  LOG_LEVEL: debug
+  SERVICE_NAME: go-template
+  SERVICE_VERSION: 0.0.0
+  GRACEFUL_SHUTDOWN_TIMEOUT: 30s
+  HTTP_SERVER_HOST: 0.0.0.0
+  HTTP_SERVER_PORT: 8080
+  HTTP_SERVER_PROTOCOL: http
+  HTTP_SERVER_READ_HEADER_TIMEOUT: 5s
+  HTTP_SERVER_READ_TIMEOUT: 10s
+  HTTP_SERVER_WRITE_TIMEOUT: 10s
+  HTTP_SERVER_IDLE_TIMEOUT: 60s
+  HTTP_SERVER_GRACEFUL_SHUTDOWN_TIMEOUT: 10s
+  METRICS_SERVER_HOST: 0.0.0.0
+  METRICS_SERVER_PORT: 9090
+  METRICS_SERVER_PROTOCOL: http
+  METRICS_SERVER_READ_HEADER_TIMEOUT: 5s
+  METRICS_SERVER_READ_TIMEOUT: 5s
+  METRICS_SERVER_WRITE_TIMEOUT: 5s
+  METRICS_SERVER_IDLE_TIMEOUT: 60s
+  METRICS_SERVER_GRACEFUL_SHUTDOWN_TIMEOUT: 5s
+
+vars:
+  GOLANGCI_LINT_VERSION: 'v2.15.0'
+  GCI_VERSION: 'v0.14.0'
+  GOFUMPT_VERSION: 'v0.12.0'
+  GOLINES_VERSION: 'v0.15.0'
+  AIR_VERSION: 'v1.67.4'
+  LEFTHOOK_VERSION: 'v2.3.2'
+
+  APP_PACKAGE: './cmd/app'
+
+  BIN_DIR: '{{.ROOT_DIR}}/bin'
+  APP_BIN: '{{.BIN_DIR}}/app'
+  TEMP_DIR: '{{.ROOT_DIR}}/tmp'
+  HOOK_DIR: '{{.ROOT_DIR}}/.git/hooks'
+
+  GOLANGCI_LINT: '{{.BIN_DIR}}/golangci-lint'
+  GCI: '{{.BIN_DIR}}/gci'
+  GOFUMPT: '{{.BIN_DIR}}/gofumpt'
+  GOLINES: '{{.BIN_DIR}}/golines'
+  AIR: '{{.BIN_DIR}}/air'
+  LEFTHOOK: '{{.BIN_DIR}}/lefthook'
+
+  GCI_PREFIX: 'prefix({{.SERVICE_NAME}}/)'
+
+  TEST_TIMEOUT: '5m'
+  COVERAGE_DIR: '{{.TEMP_DIR}}/coverage'
+  COVERAGE_PROFILE: '{{.COVERAGE_DIR}}/coverage.out'
+  COVERAGE_HTML: '{{.COVERAGE_DIR}}/coverage.html'
+
+  DOCKER_IMAGE: '{{.SERVICE_NAME}}:{{.SERVICE_VERSION}}'
+
+tasks:
+  bin:
+    desc: Create bin directory
+    internal: true
+    cmds:
+      - mkdir -p {{.BIN_DIR}}
+    status:
+      - test -d {{.BIN_DIR}}
+  mod:download:
+    desc: Download Go module dependencies from go.mod/go.sum
+    cmds:
+      - go mod download
+  mod:tidy:
+    desc: Sync go.mod/go.sum with imports (with -diff only checks, use "task mod:tidy -- -w" to fix)
+    cmds:
+      - go mod tidy {{.CLI_ARGS}}
+  bootstrap:
+    desc: Download Go modules and install dev tools
+    deps: ['mod:download', 'bin']
+    env:
+      GOBIN: '{{.BIN_DIR}}'
+    cmds:
+      - go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@{{.GOLANGCI_LINT_VERSION}}
+      - go install github.com/daixiang0/gci@{{.GCI_VERSION}}
+      - go install mvdan.cc/gofumpt@{{.GOFUMPT_VERSION}}
+      - go install github.com/golangci/golines@{{.GOLINES_VERSION}}
+      - go install github.com/air-verse/air@{{.AIR_VERSION}}
+      - go install github.com/evilmartians/lefthook/v2@{{.LEFTHOOK_VERSION}}
+      - '{{.LEFTHOOK}} install'
+    status:
+      - test -x {{.GOLANGCI_LINT}}
+      - test -x {{.GCI}}
+      - test -x {{.GOFUMPT}}
+      - test -x {{.GOLINES}}
+      - test -x {{.AIR}}
+      - test -x {{.LEFTHOOK}}
+      - test -f {{.HOOK_DIR}}/commit-msg
+      - test -f {{.HOOK_DIR}}/pre-commit
+      - test -f {{.HOOK_DIR}}/pre-push
+  lint:
+    desc: Run golangci-lint
+    deps: [bootstrap]
+    cmds:
+      - '{{.GOLANGCI_LINT}} run ./... --config={{.ROOT_DIR}}/.golangci.yml'
+  format:
+    desc: Format Go code (CLI args — конкретные файлы, иначе все файлы)
+    deps: [bootstrap]
+    cmds:
+      - |
+        if [ -z '{{.CLI_ARGS}}' ]; then
+          find . -type f -name '*.go' ! -path '*/mocks/*' -exec {{.GOFUMPT}} -extra -w {} +
+          find . -type f -name '*.go' ! -path '*/mocks/*' -exec {{.GCI}} write -s standard -s default -s "{{.GCI_PREFIX}}" {} +
+          find . -type f -name '*.go' ! -path '*/mocks/*' -exec {{.GOLINES}} -w {} +
+        else
+          {{.GOFUMPT}} -extra -w {{.CLI_ARGS}}
+          {{.GCI}} write -s standard -s default -s "{{.GCI_PREFIX}}" {{.CLI_ARGS}}
+          {{.GOLINES}} -w {{.CLI_ARGS}}
+        fi
+  test:
+    desc: Run tests
+    cmds:
+      - go test ./... -count=1 -timeout {{.TEST_TIMEOUT}}
+  test:race:
+    desc: Run tests with race detector
+    cmds:
+      - go test ./... -count=1 -timeout {{.TEST_TIMEOUT}} -race
+  cover:
+    desc: Run tests and build coverage profile ({{.COVERAGE_PROFILE}})
+    cmds:
+      - mkdir -p {{.COVERAGE_DIR}}
+      - go test ./... -count=1 -timeout {{.TEST_TIMEOUT}} -race -covermode=atomic -coverprofile={{.COVERAGE_PROFILE}}
+      - go tool cover -func={{.COVERAGE_PROFILE}} | tail -n 1
+  cover:html:
+    desc: Build HTML coverage report ({{.COVERAGE_HTML}})
+    deps: [cover]
+    cmds:
+      - go tool cover -html={{.COVERAGE_PROFILE}} -o {{.COVERAGE_HTML}}
+      - 'echo "Coverage report: {{.COVERAGE_HTML}}"'
+  build:
+    desc: Build app binary for local use ({{.APP_BIN}})
+    deps: [bin]
+    sources:
+      - 'cmd/**/*.go'
+      - 'internal/**/*.go'
+      - 'go.mod'
+      - 'go.sum'
+    generates:
+      - '{{.APP_BIN}}'
+    cmds:
+      - go build -trimpath -o {{.APP_BIN}} {{.APP_PACKAGE}}
+  start:hot:
+    desc: Run app with hot reload
+    deps: [bootstrap]
+    env:
+      ENV: local
+    cmds:
+      - '{{.AIR}} --build.cmd "go build -o {{.APP_BIN}} {{.APP_PACKAGE}}" --build.entrypoint "{{.APP_BIN}}"'
+  start:int:
+    desc: Build and run app like int
+    deps: [build]
+    env:
+      ENV: int
+    cmds:
+      - '{{.APP_BIN}}'
+  start:int:with-docker:
+    desc: Run app like int in Docker
+    deps: [bootstrap]
+    env:
+      ENV: int
+    cmds:
+      - docker build -t {{.DOCKER_IMAGE}} .
+      - docker run --rm -p {{.HTTP_SERVER_PORT}}:{{.HTTP_SERVER_PORT}} -p {{.METRICS_SERVER_PORT}}:{{.METRICS_SERVER_PORT}} {{.DOCKER_IMAGE}}

@@ -1,0 +1,26 @@
+# Сборка и артефакты
+/bin/
+/tmp/
+
+# Кэш task и бинарники линтеров
+.task/
+
+# Окружение
+*.env*
+!.env.example
+
+# Тесты и покрытие
+*.out
+coverage.*
+*.test
+
+# Локальные данные
+.DB_Store/
+*.db
+*.sqlite*
+
+# ОС и IDE
+.DS_Store
+.idea/
+.vscode/
+*.swp

@@ -1,0 +1,39 @@
+# VCS и служебные конфиги
+.git
+.gitignore
+.editorconfig
+
+# Сборка и артефакты
+/bin/
+/tmp/
+
+# Кэш task и бинарники линтеров
+.task/
+
+# Окружение
+*.env*
+
+# Тесты и покрытие
+*.out
+coverage.*
+*.test
+
+# Локальные данные
+.DB_Store/
+*.db
+*.sqlite*
+
+# Документация и CI
+*.md
+/docs/
+/.github/
+/.chglog/
+/.lefthook/
+.dockerignore
+Dockerfile
+docker-compose*.yml
+
+# Линтеры, хуки и таски: нужны только локально
+.golangci.yml
+lefthook.yml
+Taskfile.yml

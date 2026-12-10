@@ -1,0 +1,112 @@
+version: "2"  # Формат конфигурации v2 — для golangci-lint 2.x
+
+run:  # Параметры запуска анализа
+  timeout: 5m  # Максимальное время работы линтера
+  relative-path-mode: gomod  # Пути считаются от корня go-модуля
+  issues-exit-code: 1  # Ненулевой код выхода при найденных проблемах нужен для CI
+  tests: true  # Анализировать и _test.go файлы
+  modules-download-mode: readonly  # Без загрузки зависимостей во время анализа
+
+output:  # Настройки вывода результатов
+  formats:  # Форматы отчёта
+    text:  # Текстовый вывод в терминал
+      print-linter-name: true  # Показывать имя линтера в сообщении
+      print-issued-lines: true  # Показывать строку кода с проблемой
+      colors: true  # Цветной вывод для читаемости
+
+issues:  # Общие настройки обработки проблем
+  max-issues-per-linter: 0  # 0 — без лимита на линтер
+  max-same-issues: 0  # 0 — без лимита на одинаковые проблемы
+  uniq-by-line: true  # Одна проблема на строку, чтобы линтеры не дублировались
+
+linters:  # Набор активных линтеров
+  default: standard  # Стандартный набор golangci-lint
+  enable:  # Дополнительные линтеры
+    - errcheck        # Ошибки не игнорируются
+    - staticcheck     # Включает gosimple и stylecheck
+    - govet           # Встроенный анализатор Go
+    - gocritic        # Продвинутые правила качества кода
+    - revive          # Стиль кода и названия
+    - unused          # Неиспользуемые переменные, типы, функции
+    - gosec           # Уязвимости и небезопасные практики
+    - depguard        # Контроль запрещённых импортов
+    - bodyclose       # Закрытие resp.Body у HTTP-запросов
+    - asciicheck      # Не-ASCII символы в коде
+    - cyclop          # Цикломатическая сложность функций
+    - dupl            # Дублированные фрагменты
+    - ineffassign     # Неиспользуемые присваивания
+    - unparam         # Неиспользуемые параметры функций
+    - errorlint       # errors.Is / errors.As вместо сравнений
+    - errname         # Имя ошибки содержит Err
+    - forbidigo       # Запрещённые вызовы по regex-паттернам
+    - contextcheck    # Проверка передачи context.Context
+    - containedctx    # context.Context не хранится в структуре
+  disable:  # Намеренно отключённые линтеры
+    - gocyclo  # Заменён на cyclop
+    - lll      # Слишком шумный на длинных сигнатурах
+
+  exclusions:  # Исключения из анализа
+    generated: strict  # Пропускать файлы с "// Code generated ... DO NOT EDIT."
+    rules:  # Локальные исключения по пути и линтеру
+      - path: _test\.go  # Для всех тестов
+        linters:  # Отключаемые в тестах линтеры
+          - cyclop  # Сложность тестов не проверяем
+          - dupl    # Дублирование в тестах допустимо
+          - gosec   # Уязвимости в тестах не ищем
+
+  settings:  # Настройки отдельных линтеров
+    gosec:  # Правила безопасности
+      config:  # Конфигурация gosec
+        global:  # Глобальные параметры
+          audit: true        # Все правила, включая экспериментальные
+          show-ignored: true # Показывать проигнорированные проблемы
+        severity: "medium"   # Минимальная важность, high/medium/low
+        confidence: "medium" # Минимальная уверенность, high/medium/low
+
+    cyclop:  # Сложность функций
+      max-complexity: 20  # Мягче дефолта: middleware ветвистые по природе
+
+    depguard:  # Запрещённые импорты
+      rules:  # Наборы правил
+        main:  # Основное правило
+          deny:  # Запрещённые пакеты
+            - pkg: io/ioutil  # Устарел, заменён на os/io
+              desc: "Использование устаревшего пакета io/ioutil запрещено (замените вызовы на аналоги из пакетов os/io)"  # Текст ошибки линтера
+
+    revive:  # Стиль кода
+      severity: warning  # Нарушения стиля не блокируют сборку
+
+    forbidigo:  # Запрещённые вызовы
+      exclude-godoc-examples: true  # Не применять к Godoc-примерам
+      analyze-types: true  # Ловить запреты и в типах/константах
+      forbid:  # Список запрещённых паттернов
+        - pattern: '^fmt\.Print.*$'  # Запрет fmt.Print*
+          msg: "Запрещено напрямую использовать fmt.Print* для логирования (вместо этого используйте структурированный логгер)"  # Текст ошибки линтера
+        - pattern: '^time\.Sleep$'  # Запрет time.Sleep
+          msg: "Запрещено использовать time.Sleep в продакшен-коде (используй таймеры/контекст)"  # Текст ошибки линтера
+        - pattern: '^http\.DefaultClient$'  # Запрет http.DefaultClient
+          msg: "Не используй http.DefaultClient (нет таймаутов); создай *http.Client с таймаутами"  # Текст ошибки линтера
+
+formatters:  # Форматтеры кода
+  enable:  # Включённые форматтеры
+    - gofumpt  # Строгая версия gofmt
+    - gci      # Группировка импортов
+  settings:  # Настройки форматтеров
+    gofumpt:  # Строгий gofmt
+      module-path: go-template  # Префикс локальных импортов
+      extra:  # Дополнительные правила
+        group-params: true   # Группировка однотипных параметров
+        clothe-returns: true # Именованные возвраты в return-блоке
+        balance-calls: true  # Открывающая скобка на строке вызова
+    gci:  # Группировка импортов
+      sections:  # Порядок групп импортов
+        - Standard  # Стандартная библиотека
+        - Default   # Сторонние зависимости
+        - Prefix(go-template/)  # Локальные импорты проекта
+      no-inline-comments: false  # Разрешить комментарии после импортов
+    golines:  # Перенос длинных строк
+      max-len: 200  # Максимальная длина строки
+      tab-len: 4  # Ширина табуляции
+      shorten-comments: true  # Сокращать однострочные комментарии
+      reformat-tags: false  # Не переформатировать struct-теги
+      chain-split-dots: false  # Перенос цепочки методов по точкам
