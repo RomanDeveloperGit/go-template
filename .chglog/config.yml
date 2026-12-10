@@ -1,0 +1,51 @@
+style: github
+
+template: CHANGELOG.tpl.md
+
+info:
+  title: CHANGELOG
+  repository_url: ''
+
+options:
+  tag_filter_pattern: '^v\d+\.\d+\.\d+$'
+  sort: semver
+
+  commits:
+    filters:
+      Type:
+        - feat
+        - fix
+        - perf
+        - refactor
+        - docs
+        - build
+        - ci
+        - test
+        - chore
+
+  commit_groups:
+    title_maps:
+      feat: Features
+      fix: Bug Fixes
+      perf: Performance
+      refactor: Refactoring
+      docs: Documentation
+      build: Build
+      ci: CI
+      test: Tests
+      chore: Chores
+
+  # feat(scope): subject
+  # "!" после scope (feat(scope)!:) намеренно не поддерживается: о breaking change
+  # сообщает только note BREAKING CHANGE в теле коммита, иначе группа BREAKING CHANGE
+  # получается пустой при любом "!"
+  header:
+    pattern: "^(?P<type>\\w+)(?:\\((?P<scope>[^)]*)\\))?:\\s(?P<subject>.*)$"
+    pattern_maps:
+      - Type
+      - Scope
+      - Subject
+
+  notes:
+    keywords:
+      - BREAKING CHANGE
