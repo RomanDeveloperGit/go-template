@@ -38,9 +38,9 @@ func Run() error {
 
 	collector := metrics.New(cfg.ServiceName, cfg.ServiceVersion)
 
-	probeService := probeService.New()
+	probeSvc := probeService.New()
 
-	probeH := probeHandler.New(probeService, log)
+	probeH := probeHandler.New(probeSvc, log)
 	testH := testHandler.New()
 
 	handlers := httpserver.Handlers{
