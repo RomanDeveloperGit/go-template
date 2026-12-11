@@ -68,7 +68,7 @@ internal/
   config/       конфигурация из env
   logger/       настройка slog
   metrics/      коллектор Prometheus
-  client/
+  infra/
     postgres/   клиент PostgreSQL на pgxpool
     redis/      клиент Redis на go-redis
     mongo/      клиент MongoDB на mongo-driver

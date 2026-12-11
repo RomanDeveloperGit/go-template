@@ -5,7 +5,7 @@ import (
 
 	"github.com/twmb/franz-go/pkg/kgo"
 
-	clientkafka "go-template/internal/client/kafka"
+	clientkafka "go-template/internal/infra/kafka"
 )
 
 type Config struct {
