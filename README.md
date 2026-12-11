@@ -83,6 +83,7 @@ internal/
   transport/
     httpserver/ HTTP-сервер
     metrics/    сервер метрик Prometheus
+    kafka/      маршрутизация Kafka-сообщений по топикам
 docs/adr/      архитектурные решения
 Taskfile.yml   локальные команды
 ```
