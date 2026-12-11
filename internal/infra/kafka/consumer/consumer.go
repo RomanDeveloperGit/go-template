@@ -1,4 +1,4 @@
-package kafka
+package consumer
 
 import (
 	"context"
@@ -55,14 +55,14 @@ func (c *Consumer) AfterStartup(_ context.Context, report lifecycle.Report) {
 	)
 
 	if !report.OK() {
-		log.Error("kafka consumer startup failed",
+		log.Error("kafka consumer client startup failed",
 			slog.Any("error", report.Err),
 		)
 
 		return
 	}
 
-	log.Info("kafka consumer started")
+	log.Info("kafka consumer client started")
 }
 
 // Shutdown закрывает клиент: текущий PollRecords возвращается, пачка
@@ -88,14 +88,14 @@ func (c *Consumer) AfterShutdown(_ context.Context, report lifecycle.Report) {
 	)
 
 	if !report.OK() {
-		log.Error("kafka consumer shutdown failed",
+		log.Error("kafka consumer client shutdown failed",
 			slog.Any("error", report.Err),
 		)
 
 		return
 	}
 
-	log.Info("kafka consumer stopped")
+	log.Info("kafka consumer client stopped")
 }
 
 func (c *Consumer) consume(ctx context.Context) {
@@ -110,7 +110,7 @@ func (c *Consumer) consume(ctx context.Context) {
 		}
 
 		fetches.EachError(func(topic string, partition int32, err error) {
-			c.log.Error("kafka fetch failed",
+			c.log.Error("kafka consumer client fetch failed",
 				slog.String("topic", topic),
 				slog.Int("partition", int(partition)),
 				slog.Any("error", err),
@@ -128,7 +128,7 @@ func (c *Consumer) handle(ctx context.Context, records []*kgo.Record) {
 
 	for _, record := range records {
 		if err := c.handler.Handle(ctx, record); err != nil {
-			c.log.Error("kafka record handling failed",
+			c.log.Error("kafka consumer client record handling failed",
 				slog.String("topic", record.Topic),
 				slog.Int("partition", int(record.Partition)),
 				slog.Int64("offset", record.Offset),
@@ -147,6 +147,6 @@ func (c *Consumer) handle(ctx context.Context, records []*kgo.Record) {
 
 	// Отмена родительского контекста не должна отменять запись уже обработанных offsets
 	if err := c.client.CommitRecords(context.WithoutCancel(ctx), processed...); err != nil {
-		c.log.Error("kafka commit failed", slog.Any("error", err))
+		c.log.Error("kafka consumer client commit failed", slog.Any("error", err))
 	}
 }

@@ -1,11 +1,11 @@
-package kafka
+package consumer
 
 import (
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
 
-	clientkafka "go-template/internal/infra/kafka"
+	"go-template/internal/infra/kafka"
 )
 
 type Config struct {
@@ -46,7 +46,7 @@ func (c Config) ClientOptions() []kgo.Opt {
 		kgo.FetchMaxWait(c.FetchMaxWait),
 	}
 
-	if mechanism := clientkafka.SASLMechanism(
+	if mechanism := kafka.SASLMechanism(
 		c.SASLMechanism,
 		c.Username,
 		c.Password,
@@ -54,7 +54,7 @@ func (c Config) ClientOptions() []kgo.Opt {
 		opts = append(opts, kgo.SASL(mechanism))
 	}
 
-	if tlsCfg := clientkafka.TLSConfig(c.TLS, c.Brokers[0]); tlsCfg != nil {
+	if tlsCfg := kafka.TLSConfig(c.TLS, c.Brokers[0]); tlsCfg != nil {
 		opts = append(opts, kgo.DialTLSConfig(tlsCfg))
 	}
 

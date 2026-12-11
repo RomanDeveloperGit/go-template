@@ -1,5 +1,5 @@
 Добавить позже:
-1. В transport: grpc, websocket; kafka - перенести producer, consumer в infra
+1. В transport: grpc, websocket
 3. LogStash + Kibana && Prometheus + Grafana && Jaeger + Grafana
 4. Rate Limiter
 5. CI/CD -> Push Docker Image

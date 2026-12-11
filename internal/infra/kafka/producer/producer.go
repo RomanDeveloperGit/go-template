@@ -1,4 +1,4 @@
-package kafka
+package producer
 
 import (
 	"context"
@@ -69,14 +69,14 @@ func (c *Client) AfterStartup(_ context.Context, report lifecycle.Report) {
 	)
 
 	if !report.OK() {
-		log.Error("kafka client startup failed",
+		log.Error("kafka producer client startup failed",
 			slog.Any("error", report.Err),
 		)
 
 		return
 	}
 
-	log.Info("kafka client started")
+	log.Info("kafka producer client started")
 }
 
 func (c *Client) Shutdown(ctx context.Context) error {
@@ -112,12 +112,12 @@ func (c *Client) AfterShutdown(_ context.Context, report lifecycle.Report) {
 	)
 
 	if !report.OK() {
-		log.Error("kafka client shutdown failed",
+		log.Error("kafka producer client shutdown failed",
 			slog.Any("error", report.Err),
 		)
 
 		return
 	}
 
-	log.Info("kafka client stopped")
+	log.Info("kafka producer client stopped")
 }

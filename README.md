@@ -73,7 +73,9 @@ internal/
     redis/      клиент Redis на go-redis
     mongo/      клиент MongoDB на mongo-driver
     clickhouse/ клиент ClickHouse на clickhouse-go
-    kafka/      продюсер Kafka на franz-go
+    kafka/      общие настройки подключения к Kafka
+      producer/ продюсер Kafka на franz-go
+      consumer/ консьюмер Kafka
   models/       доменные модели и типы приложения
   repository/   доступ к данным: запросы к БД и маппинг в типы приложения
   service/      бизнес-логика и сценарии
@@ -81,7 +83,6 @@ internal/
   transport/
     httpserver/ HTTP-сервер
     metrics/    сервер метрик Prometheus
-    kafka/      консьюмер Kafka
 docs/adr/      архитектурные решения
 Taskfile.yml   локальные команды
 ```
