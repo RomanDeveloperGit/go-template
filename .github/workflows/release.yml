@@ -6,19 +6,17 @@ on:
     types: [completed]
 
 concurrency:
-  group: release-${{ github.event.workflow_run.head_branch }}
+  group: release
   cancel-in-progress: false
 
 permissions:
   contents: write
-  actions: read
   packages: write
 
 env:
   GO_VERSION: '1.27.2'
   GIT_CHGLOG_VERSION: v0.15.4
   RELEASE_PREFIX: v
-  BUILD_ARTIFACT: build
 
 jobs:
   release:
@@ -26,10 +24,9 @@ jobs:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_branch == github.event.repository.default_branch &&
-      !startsWith(github.event.workflow_run.head_commit.message, 'changelog:')
+      github.event.workflow_run.head_branch == 'master'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -37,33 +34,24 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
 
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-
-      - name: Compute version
+      - name: Compute version and push tag
         id: version
         run: |
           set -euo pipefail
 
-          existing_tag=$(git tag --points-at HEAD | grep -E "^${RELEASE_PREFIX}[0-9]+\.[0-9]+\.[0-9]+$" | head -n1 || true)
+          tag=$(git tag --points-at HEAD | grep -E "^${RELEASE_PREFIX}[0-9]+\.[0-9]+\.[0-9]+$" | head -n1 || true)
 
-          if [ -n "$existing_tag" ]; then
-            tag="$existing_tag"
-            echo "На коммите уже есть тег $tag, релиз возобновляем"
+          if [ -n "$tag" ]; then
+            echo "На коммите уже есть тег $tag, продолжаем релиз"
           else
-            latest_tag=$(git tag -l "${RELEASE_PREFIX}[0-9]*" --sort=-v:refname | grep -E "^${RELEASE_PREFIX}[0-9]+\.[0-9]+\.[0-9]+$" | head -n1 || true)
-            [ -z "$latest_tag" ] && latest_tag="${RELEASE_PREFIX}0.0.0"
+            latest=$(git tag -l "${RELEASE_PREFIX}*" --sort=-v:refname | grep -E "^${RELEASE_PREFIX}[0-9]+\.[0-9]+\.[0-9]+$" | head -n1 || true)
 
-            version=${latest_tag#"$RELEASE_PREFIX"}
-            IFS='.' read -r major minor patch <<<"$version"
-
-            if [ "$latest_tag" = "${RELEASE_PREFIX}0.0.0" ] && ! git rev-parse "$latest_tag" >/dev/null 2>&1; then
-              range=HEAD
+            if [ -n "$latest" ]; then
+              IFS='.' read -r major minor patch <<<"${latest#"$RELEASE_PREFIX"}"
+              range="${latest}..HEAD"
             else
-              range="${latest_tag}..HEAD"
+              major=0; minor=0; patch=0
+              range=HEAD
             fi
 
             subjects=$(git log --format='%s' "$range")
@@ -85,6 +73,8 @@ jobs:
 
             echo "Тип изменений: $bump, новый тег: $tag"
 
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
             git tag -a "$tag" -m "Release $tag"
             git push origin "$tag"
           fi
@@ -92,23 +82,15 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=${tag#"$RELEASE_PREFIX"}" >> "$GITHUB_OUTPUT"
 
-      - name: Download build artifact
-        uses: actions/download-artifact@v8
+      - name: Set up Go
+        uses: actions/setup-go@v7
         with:
-          name: ${{ env.BUILD_ARTIFACT }}
-          path: dist
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Checksums
-        run: |
-          set -euo pipefail
-          cd dist
-          chmod +x app-linux-amd64
-          sha256sum app-linux-amd64 > app-linux-amd64.sha256
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
 
       - name: Generate changelog
         env:
+          TAG: ${{ steps.version.outputs.tag }}
           REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
           set -euo pipefail
@@ -116,34 +98,8 @@ jobs:
           "$(go env GOPATH)/bin/git-chglog" \
             --config .chglog/config.yml \
             --repository-url "$REPOSITORY_URL" \
-            -o CHANGELOG.md
-
-      - name: Commit changelog
-        run: |
-          set -euo pipefail
-          if [ -z "$(git status --porcelain -- CHANGELOG.md)" ]; then
-            echo "No changelog updates to commit"
-            exit 0
-          fi
-
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add CHANGELOG.md
-          git commit -m "changelog: update CHANGELOG [skip ci]"
-          git push origin "HEAD:${{ github.event.workflow_run.head_branch }}"
-
-      - name: Create GitHub release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.version.outputs.tag }}
-        run: |
-          set -euo pipefail
-          gh release create "$TAG" \
-            dist/app-linux-amd64 \
-            dist/app-linux-amd64.sha256 \
-            --title "$TAG" \
-            --generate-notes \
-            --verify-tag
+            -o RELEASE_NOTES.md \
+            "$TAG"
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v4
@@ -158,14 +114,12 @@ jobs:
       - name: Docker metadata
         id: meta
         uses: docker/metadata-action@v6
-        env:
-          SERVICE_VERSION: ${{ steps.version.outputs.version }}
         with:
           images: ghcr.io/${{ github.repository }}
+          flavor: latest=false
           tags: |
-            type=raw,value=${{ env.SERVICE_VERSION }}
+            type=raw,value=${{ steps.version.outputs.version }}
             type=raw,value=latest
-            type=sha,format=long
           labels: |
             org.opencontainers.image.version=${{ steps.version.outputs.tag }}
             org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha }}
@@ -178,3 +132,13 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gh release create "$TAG" \
+            --title "$TAG" \
+            --notes-file RELEASE_NOTES.md \
+            --verify-tag
