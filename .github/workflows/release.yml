@@ -17,14 +17,17 @@ env:
   GO_VERSION: '1.27.2'
   GIT_CHGLOG_VERSION: v0.15.4
   RELEASE_PREFIX: v
+  REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
 
 jobs:
   release:
     name: Publish release
+    # последняя проверка защищает от зацикливания, если коммит changelog когда-нибудь запустит CI
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_branch == 'master'
+      github.event.workflow_run.head_branch == 'master' &&
+      !startsWith(github.event.workflow_run.head_commit.message, 'chore(release):')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -34,17 +37,38 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
 
-      - name: Compute version and push tag
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: Install git-chglog
+        run: |
+          set -euo pipefail
+          go install github.com/git-chglog/git-chglog/cmd/git-chglog@"$GIT_CHGLOG_VERSION"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Prepare release (version, CHANGELOG.md, tag)
         id: version
         run: |
           set -euo pipefail
 
-          tag=$(git tag --points-at HEAD | grep -E "^${RELEASE_PREFIX}[0-9]+\.[0-9]+\.[0-9]+$" | head -n1 || true)
+          git fetch --tags origin master
 
-          if [ -n "$tag" ]; then
-            echo "На коммите уже есть тег $tag, продолжаем релиз"
+          latest=$(git tag -l "${RELEASE_PREFIX}*" --sort=-v:refname | grep -E "^${RELEASE_PREFIX}[0-9]+\.[0-9]+\.[0-9]+$" | head -n1 || true)
+
+          if [ -n "$latest" ] && git merge-base --is-ancestor HEAD "$latest"; then
+            # коммит уже вошёл в релиз (повторный запуск после сбоя): продолжаем с готового тега
+            tag="$latest"
+            echo "Коммит уже вошёл в релиз $tag, продолжаем"
+            git checkout --detach "$tag"
           else
-            latest=$(git tag -l "${RELEASE_PREFIX}*" --sort=-v:refname | grep -E "^${RELEASE_PREFIX}[0-9]+\.[0-9]+\.[0-9]+$" | head -n1 || true)
+            if [ "$(git rev-parse origin/master)" != "$(git rev-parse HEAD)" ]; then
+              echo "master ушёл вперёд, релиз сделает более новый коммит"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
 
             if [ -n "$latest" ]; then
               IFS='.' read -r major minor patch <<<"${latest#"$RELEASE_PREFIX"}"
@@ -73,38 +97,45 @@ jobs:
 
             echo "Тип изменений: $bump, новый тег: $tag"
 
+            # полный changelog с учётом ещё не созданного тега
+            git-chglog \
+              --config .chglog/config.yml \
+              --repository-url "$REPOSITORY_URL" \
+              --next-tag "$tag" \
+              -o CHANGELOG.md
+
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add CHANGELOG.md
+            git diff --cached --quiet || git commit -m "chore(release): $tag"
             git tag -a "$tag" -m "Release $tag"
-            git push origin "$tag"
+
+            # атомарно: либо коммит и тег уходят вместе, либо ничего не публикуется
+            git push --atomic origin HEAD:refs/heads/master "refs/tags/$tag"
           fi
 
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=${tag#"$RELEASE_PREFIX"}" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-
-      - name: Generate changelog
+      - name: Generate release notes
+        if: steps.version.outputs.skip != 'true'
         env:
           TAG: ${{ steps.version.outputs.tag }}
-          REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
           set -euo pipefail
-          go install github.com/git-chglog/git-chglog/cmd/git-chglog@"$GIT_CHGLOG_VERSION"
-          "$(go env GOPATH)/bin/git-chglog" \
+          git-chglog \
             --config .chglog/config.yml \
             --repository-url "$REPOSITORY_URL" \
             -o RELEASE_NOTES.md \
             "$TAG"
 
       - name: Set up Buildx
+        if: steps.version.outputs.skip != 'true'
         uses: docker/setup-buildx-action@v4
 
       - name: Log in to GHCR
+        if: steps.version.outputs.skip != 'true'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -112,6 +143,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Docker metadata
+        if: steps.version.outputs.skip != 'true'
         id: meta
         uses: docker/metadata-action@v6
         with:
@@ -122,9 +154,10 @@ jobs:
             type=raw,value=latest
           labels: |
             org.opencontainers.image.version=${{ steps.version.outputs.tag }}
-            org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha }}
+            org.opencontainers.image.revision=${{ steps.version.outputs.sha }}
 
       - name: Publish image
+        if: steps.version.outputs.skip != 'true'
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -134,10 +167,16 @@ jobs:
           cache-from: type=gha
 
       - name: Create GitHub release
+        if: steps.version.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.version.outputs.tag }}
         run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Релиз $TAG уже существует"
+            exit 0
+          fi
           gh release create "$TAG" \
             --title "$TAG" \
             --notes-file RELEASE_NOTES.md \
