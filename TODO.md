@@ -7,3 +7,5 @@
 7. Единственный источник версий в tool-versions.yml - для локалки и для CI/CD
 8. Open Telemetry
 9. Тесты: unit, integration, e2e (+ mockgen, Testcontainers)
+10. Усилить валидацию конфига
+11. Добавить ошибки c JSON, JSON Validation Error (в поле errors перечислять все ошибки по полям)
