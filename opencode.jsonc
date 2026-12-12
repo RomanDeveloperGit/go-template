@@ -1,0 +1,5 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // Скиллы проекта: каталог с подпапками, каждый `SKILL.md` — отдельный скилл.
+  "skills": ["./skills"],
+}
