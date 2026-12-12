@@ -9,3 +9,4 @@
 9. Тесты: unit, integration, e2e (+ mockgen, Testcontainers)
 10. Усилить валидацию конфига
 11. Добавить ошибки c JSON, JSON Validation Error (в поле errors перечислять все ошибки по полям)
+12. CI/CD Release починить
