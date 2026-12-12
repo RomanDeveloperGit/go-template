@@ -1,8 +1,18 @@
+## v0.1.2 (2026-12-12)
+
+### Documentation
+
+- **todo:** fix docs ([45bbac2](https://github.com/RomanDeveloperGit/go-template/commit/45bbac2b39ea0a9f50b8ab326a73c917c277b37a))
+
 ## v0.1.1 (2026-12-12)
 
 ### Bug Fixes
 
 - fix ci ([1dc46af](https://github.com/RomanDeveloperGit/go-template/commit/1dc46af8cde0c2a34615922e3845cac918e376a0))
+
+### Chores
+
+- **release:** v0.1.1 ([4d97308](https://github.com/RomanDeveloperGit/go-template/commit/4d973089ea97c6f3e9d566106faa8fe97f405806))
 
 ## v0.1.0 (2026-12-12)
 
