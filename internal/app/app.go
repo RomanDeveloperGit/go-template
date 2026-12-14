@@ -89,6 +89,8 @@ func Run() error {
 
 	log.Info("shutting down app")
 
+	probeSvc.MarkShuttingDown()
+
 	// Второй Ctrl+C завершит процесс сразу: stop снимает подписку на сигналы
 	stop()
 
