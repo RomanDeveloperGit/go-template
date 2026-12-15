@@ -42,7 +42,7 @@ skills/                   правила для ИИ-агентов
 - Правка минимальна; замеченное отклонение — отдельным предложением, без молчаливого рефакторинга.
 - Форматирование, импорты и длину строк решают форматтеры и линтеры.
 - Сущность, описанная в нескольких местах (конфиг, README, `.env.example`, манифесты), меняется везде одновременно.
-- `cmd/<app>` — только `main`: собрать зависимости, запустить, вернуть код выхода. В шаблоне это `app.Run()` и обработка ошибки (см. §2).
+- `cmd/<app>` — только `main`: собрать зависимости, запустить, вернуть код выхода. В шаблоне это `app.Run()` и обработка ошибки (см. §8).
 - `internal/` — по умолчанию, `pkg/` — только для реально внешнего API.
 - Пакет — одна причина изменения и один уровень абстракции. Зависимости внутрь: `transport → service → repository/domain`; домен не знает про HTTP, БД, брокеры.
 - Цикл импортов — сигнал неверных границ, а не повод для `common`. Слои и интерфейсы появляются при реальном переиспользовании.
@@ -138,7 +138,7 @@ if err := g.Wait(); err != nil {
 ## 8. Жизненный цикл и shutdown
 
 - Сигналы: `ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)`; второй сигнал завершает процесс. Порядок в `app.Run`: `stop()` вызывается после `<-ctx.Done()` до начала shutdown, иначе второй Ctrl+C не завершит процесс.
-- Порядок запуска: конфиг → логгер → зависимости → серверы → обработчики; остановка — в обратном. Компоненты с жизненным циклом реализуют контракт `go-lifecycle` (`Startup`/`Shutdown`) и регистрируются по образцу `internal/app`, а не управляются вручную через горутины.
+- Порядок запуска: конфиг → логгер → зависимости → сервисы → обработчики → серверы; остановка — в обратном. Компоненты с жизненным циклом реализуют контракт `go-lifecycle` (`Startup`/`Shutdown`) и регистрируются по образцу `internal/app`, а не управляются вручную через горутины.
 - Shutdown-контекст — от `context.Background()` с `GracefulShutdownTimeout`, не от уже отменённого корня. Бюджет `GracefulShutdownTimeout` меньше `terminationGracePeriodSeconds`, внутренние таймауты (дренаж, закрытие пулов) — меньше общего бюджета.
 - Приём трафика прекращается первым: readiness отвечает «не готов», затем дренаж соединений, затем закрытие ресурсов. Readiness-«не готов» реализуется флагом в сервисе проб, а не остановкой сервера.
 - Ошибки старта и остановки возвращаются наверх обёрнутыми; обрабатывает их только `main` (см. §2).
@@ -148,7 +148,7 @@ if err := g.Wait(); err != nil {
 ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 defer stop()
 
-// ...сборка: config → logger → infra → servers → handlers
+// ...сборка: config → logger → infra → services → handlers → servers
 if _, err := l.Startup(context.Background()); err != nil {
 	return fmt.Errorf("start app: %w", err)
 }
@@ -203,13 +203,13 @@ func Load() (*Config, error) {
 
 HTTP — RED (rate, errors, duration), ресурсы — USE. Гистограммы в секундах, бакеты под SLO; собственный `prometheus.Registry` в `internal/metrics` и явный набор метрик, `prometheus.DefaultRegisterer` не используется. Лейблы — ограниченная кардинальность: шаблон маршрута из `r.Pattern` (с фолбэком `unmatched`), а не путь; без `user_id`, email и произвольных строк. Метрики зависимостей и бизнес-метрики добавляются вместе с функциональностью. Версия и окружение — в `app_build_info`, `env` дублируется в стартовом логе.
 
-Трейсы — OpenTelemetry: спан на внешний вызов и значимую операцию, атрибуты — те же ключи, что в логах; всё связано через `trace_id`. До внедрения OTel (см. `TODO.md`) минимальная норма: `trace_id` принимается из `X-Trace-Id` или генерируется `crypto/rand`, кладётся в контекст, отдаётся в заголовке ответа и дублируется в логах и теле ошибки.
+Трейсы — OpenTelemetry: спан на внешний вызов и значимую операцию, атрибуты — те же ключи, что в логах; всё связано через `trace_id`. До внедрения OTel (см. `TODO.md`) минимальная норма: `trace_id` принимается из `X-Trace-Id` или генерируется `crypto/rand`, кладётся в контекст, отдаётся в заголовке ответа и дублируется в логах и в поле `traceId` тела ответа с ошибкой.
 
 `/metrics`, `pprof` и служебные ручки — только на внутреннем порту `internal/transport/metrics`. Liveness (`/health`) отвечает за процесс и не ходит в зависимости; readiness (`/ready`) проверяет готовность через `Pinger`-и зависимости (`errors.Join` по всем) и живёт мимо access-log.
 
 ## 12. HTTP
 
-**Сервер.** Все таймауты явно: `ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, `IdleTimeout`; ограничены `MaxHeaderBytes` и `MaxBytesReader` — иначе slowloris. Обработчик: вход → сервис → маппинг ошибки → ответ, без бизнес-логики. JSON — с лимитом и `DisallowUnknownFields` при строгом контракте. Порядок middleware (снаружи внутрь), как в `internal/transport/httpserver/router.go`: `Recovery` → `TraceID` → `AccessLog` → `Metrics` → роутер; новый middleware встаёт в цепочку между metrics и роутером. `Recovery` заводит общий `responseWriter` и читает панику; middleware ниже обязаны работать с ним, а не с исходным `http.ResponseWriter`. Если средний слой обращается к `*responseWriter` через type assertion, он не может стоять выше `Recovery` — паника при запросе, не прошедшем через него. `WriteHeader` один раз, заголовки до него; `Content-Type` всегда; ошибки — единый формат `response.BaseError` с `trace_id`. Коды: 400 вход, 401/403 доступ, 404 нет, 409 конфликт, 422 семантика, 429 лимит, 503 зависимость. Паника после начала ответа — `http.ErrAbortHandler`. Пробы и `/metrics` — мимо access-log. POST, создающий ресурс, поддерживает `Idempotency-Key`.
+**Сервер.** Все таймауты явно: `ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, `IdleTimeout`; ограничены `MaxHeaderBytes` и `MaxBytesReader` — иначе slowloris. Обработчик: вход → сервис → маппинг ошибки → ответ, без бизнес-логики. JSON — с лимитом и `DisallowUnknownFields` при строгом контракте. Порядок middleware (снаружи внутрь), как в `internal/transport/httpserver/router.go`: `Recovery` → `TraceID` → `AccessLog` → `Metrics` → роутер; новый middleware встаёт в цепочку между metrics и роутером. `Recovery` заводит общий `responseWriter` и читает панику; middleware ниже обязаны работать с ним, а не с исходным `http.ResponseWriter`. Если средний слой обращается к `*responseWriter` через type assertion, он не может стоять выше `Recovery` — паника при запросе, не прошедшем через него. `WriteHeader` один раз, заголовки до него; `Content-Type` всегда; ошибки — в едином формате с полем `traceId` (базовый вариант — `response.BaseError`, расширенные типы ошибок строятся на том же формате). Коды: 400 вход, 401/403 доступ, 404 нет, 409 конфликт, 422 семантика, 429 лимит, 503 зависимость. Паника после начала ответа — `http.ErrAbortHandler`. Пробы и `/metrics` — мимо access-log. POST, создающий ресурс, поддерживает `Idempotency-Key`.
 
 **Клиент.** Свой `*http.Client` с `Timeout` и настроенным `Transport` (`MaxIdleConns`, `MaxIdleConnsPerHost`, `IdleConnTimeout`), переиспользуется; `http.DefaultClient` запрещён — у него нет таймаута. Ретраи — по §17. Circuit breaker и rate limit — чтобы не добивать лежащую зависимость. TLS-проверка не отключается.
 
