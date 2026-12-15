@@ -1,8 +1,18 @@
+## v0.1.4 (2026-12-15)
+
+### Documentation
+
+- up ([ccaf58c](https://github.com/RomanDeveloperGit/go-template/commit/ccaf58c44dfce88e8b2684038e8a0d0ebbafa27c))
+
 ## v0.1.3 (2026-12-14)
 
 ### Bug Fixes
 
 - up skills ([19049f6](https://github.com/RomanDeveloperGit/go-template/commit/19049f6d31e1c556bd1bf9a7d1629246bb89a7d2))
+
+### Chores
+
+- **release:** v0.1.3 ([cc00ac8](https://github.com/RomanDeveloperGit/go-template/commit/cc00ac87f8c15e9ef3d746c404e4cc0affb0e575))
 
 ## v0.1.2 (2026-12-12)
 
